@@ -1,0 +1,23 @@
+# build output
+build*/
+*.o
+*.obj
+*.exe
+*.res
+*.a
+Makefile*
+*.pro.user*
+CMakeLists.txt.user*
+.qmake.stash
+.qtc_clangd/
+bin/
+debug/
+release/
+# runtime files
+coretemp.ini
+coretemp_log.csv
+# editors / OS
+.vscode/
+.idea/
+*.autosave
+Thumbs.db
