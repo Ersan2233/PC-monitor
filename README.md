@@ -1,1 +1,429 @@
-test
+# CoreTempCpp — Windows PC Hardware Monitor + Qt Quick 3D Viewer
+
+Een C++17 Windows-desktopapplicatie die CPU-, GPU-, RAM-, opslag-, netwerk- en systeeminformatie toont. De bestaande Win32-monitor blijft het hoofdprogramma. De Qt Quick 3D-viewer is een tweede uitvoerbaar bestand dat live telemetrie van de monitor ontvangt via een benoemde Windows shared-memory-verbinding.
+
+## Projectonderdelen
+
+- `coretemp.cpp`: hoofdapplicatie, Win32-dashboard, hardwaremonitoren en menu-acties. Hardware-/driverpolling loopt op een worker thread; de Win32-berichtenlus verwerkt alleen afgeronde snapshots. De kortste instelbare sensorverversing is 100 ms om onnodige driverbelasting en UI-jitter van 1 ms polling te vermijden.
+- `PcTelemetryShared.h`: gedeelde telemetrie-structuur en Windows shared-memory publisher/reader.
+- `TelemetryLogging.h`: begrensde geschiedenisbuffer en asynchrone CSV-logger.
+- `main.cpp`: kleine Qt Quick 3D-viewer entry point.
+- `Pc3DViewerWindow.h/.cpp`: Qt-viewervenster; houdt de UI-opbouw uit `main()`.
+- `PcStatsBridge.h`: zelfgemaakte QObject-bridge; leest sensordata en biedt Qt properties, slots en signals aan QML.
+- `PcCase3D.qml`: Gemini 3D-gaming-PC-scène, componentselectie en inspector.
+- `ProceduralMeshes.h`: zelfgemaakte fan-frame-, gebundelde ARGB-ring-, gebundelde rotor- en koelslanggeometrie voor Qt Quick 3D.
+- `tests/telemetry_logging_tests.cpp`: automatische tests van de geschiedenisbuffer en CSV-logger.
+- `AMDFamily17.bin`: PawnIO-modulebestand dat door de AMD SMN-sensorbackend wordt gebruikt.
+
+## Architectuur en UML
+
+**Vereiste 1: UML diagram of the entire planned project**
+
+Het diagram toont de hoofdklassen, hun verantwoordelijkheden en de koppeling tussen de monitor en de 3D-viewer.
+
+```mermaid
+classDiagram
+    direction LR
+
+    class MainWindow {
+      -Settings settings_
+      -CpuMonitor cpu_
+      -SmbiosInfo smbios_
+      -GpuMonitor gpu_
+      -StorageMonitor storage_
+      -SystemMonitor system_
+      -SystemCleaner cleaner_
+      -GlassRenderer renderer_
+      -Publisher telemetryPublisher_
+      -RingBuffer telemetryHistory_
+      -unique_ptr~CsvLogger~ telemetryLogger_
+      -thread sampleThread_
+      +run(showCmd) int
+      +tick() void
+      +publishTelemetry() void
+    }
+    class Settings {
+      -int theme_
+      -int refreshMs_
+      -int powerPlan_
+      -bool alwaysOnTop_
+      +load() void
+      +save() void
+      +setRefreshMs(ms) void
+    }
+    class HandleCloser
+    class Library {
+      +load(path) bool
+      +proc(name) function
+      +reset() void
+    }
+    class PdhItem
+    class PdhQuery {
+      +open() bool
+      +collect() bool
+      +items(counter) vector
+    }
+    class ScopedAffinity
+    class IMsrReader {
+      <<abstract>>
+      +readMsr(...)* bool
+    }
+    class ISmnReader {
+      <<abstract>>
+      +readSmn(...)* bool
+    }
+    class PawnIoModule
+    class WinRing0
+    class Identity
+    class Temp
+    class CpuMonitor {
+      -unique_ptr~PawnIoModule~ pawn_
+      -unique_ptr~WinRing0~ ring0_
+      -IMsrReader* msr_
+      -ISmnReader* smn_
+      +init(exeDir) void
+      +sample() void
+    }
+    class ComPtr
+    class GpuStats
+    class NvmlBackend
+    class AdlBackend
+    class GpuMonitor {
+      -NvmlBackend nvml_
+      -AdlBackend adl_
+      +init() void
+      +sample() void
+    }
+    class SmbiosInfo
+    class SmartInParams
+    class SmartOutParams
+    class StorageDeviceDesc
+    class StorageVolume
+    class StorageDrive
+    class StorageMonitor {
+      +volumes() vector
+      +drives() vector
+      +sampleDriveTemps() void
+    }
+    class SystemStats
+    class SystemMonitor {
+      -PdhQuery query_
+      +sample(refreshMs) void
+    }
+    class CleanerReport
+    class SystemCleaner {
+      +scan() void
+      +clean() void
+    }
+    class ProcessRow
+    class ProcessManager {
+      +topByMemory(count) vector
+      +terminate(pid) void
+      +boost(pid) void
+    }
+    class Stop
+    class Surface
+    class ControlMeta
+    class Theme
+    class GlassRenderer {
+      +paintBackground(...) void
+      +setTheme(index) void
+    }
+    class Field
+    class TempTable
+    class CpuUi
+    class GpuUi
+    class StorageUi
+    class CleanerUi
+    class OptimizerUi
+    class ProcessUi
+    class MonitorInfo
+    class GdiDeleter
+    class SharedSnapshot
+    class Publisher {
+      +open() bool
+      +publish(snapshot) bool
+      +close() void
+    }
+    class Reader {
+      +read(snapshot) bool
+      +close() void
+    }
+    class Sample
+    class RingBuffer {
+      -Sample* samples_
+      -size_t capacity_
+      +push(sample) void
+      +snapshot() vector
+    }
+    class CsvLogger {
+      -thread worker_
+      +start() bool
+      +enqueue(sample) void
+      +stop() void
+    }
+    class Pc3DViewerWindow {
+      -PcStatsBridge* statsBridge_
+      -QQuickView* quickView_
+      -QTimer* pollTimer_
+    }
+    class PcStatsBridge {
+      <<QObject>>
+      -Reader reader_
+      -SharedSnapshot snapshot_
+      +refresh() slot
+      +selectComponent(name) slot
+      +statsChanged() signal
+      +selectionChanged() signal
+      +detailsChanged() signal
+    }
+    class QQuickView
+    class QTimer
+    class PcCase3D_QML
+    class CaseFan120
+    class FanFrameGeometry
+    class FanBladeGeometry
+    class FanRingGeometry
+    class FanRotorGeometry
+    class CurvedTubeGeometry
+
+    IMsrReader <|.. PawnIoModule
+    IMsrReader <|.. WinRing0
+    ISmnReader <|.. PawnIoModule
+    ISmnReader <|.. WinRing0
+    MainWindow *-- Settings
+    MainWindow *-- CpuMonitor
+    MainWindow *-- SmbiosInfo
+    MainWindow *-- GpuMonitor
+    MainWindow *-- StorageMonitor
+    MainWindow *-- SystemMonitor
+    MainWindow *-- SystemCleaner
+    MainWindow *-- GlassRenderer
+    MainWindow *-- Publisher
+    MainWindow *-- RingBuffer
+    MainWindow *-- CpuUi
+    MainWindow *-- GpuUi
+    MainWindow *-- StorageUi
+    MainWindow *-- CleanerUi
+    MainWindow *-- OptimizerUi
+    MainWindow *-- ProcessUi
+    MainWindow o-- CsvLogger
+    MainWindow ..> ProcessManager
+    MainWindow ..> MonitorInfo
+    MainWindow ..> GdiDeleter
+    CpuMonitor *-- PdhQuery
+    CpuMonitor *-- Temp
+    CpuMonitor *-- Identity
+    CpuMonitor o-- IMsrReader
+    CpuMonitor o-- ISmnReader
+    CpuMonitor o-- PawnIoModule
+    CpuMonitor o-- WinRing0
+    CpuMonitor ..> ScopedAffinity
+    PawnIoModule *-- Library
+    WinRing0 *-- Library
+    CpuMonitor ..> Library
+    GpuMonitor *-- NvmlBackend
+    GpuMonitor *-- AdlBackend
+    GpuMonitor *-- GpuStats
+    NvmlBackend *-- Library
+    AdlBackend *-- Library
+    GpuMonitor ..> ComPtr
+    SystemMonitor *-- PdhQuery
+    SystemMonitor *-- SystemStats
+    StorageMonitor *-- StorageVolume
+    StorageMonitor *-- StorageDrive
+    StorageMonitor ..> SmartInParams
+    StorageMonitor ..> SmartOutParams
+    StorageMonitor ..> StorageDeviceDesc
+    StorageMonitor ..> HandleCloser
+    SystemCleaner *-- CleanerReport
+    ProcessManager ..> ProcessRow
+    GlassRenderer *-- Surface
+    GlassRenderer ..> Theme
+    GlassRenderer ..> ControlMeta
+    GlassRenderer ..> Stop
+    MainWindow *-- Field
+    MainWindow *-- TempTable
+    RingBuffer *-- Sample
+    CsvLogger ..> Sample
+    Publisher ..> SharedSnapshot
+    Reader ..> SharedSnapshot
+    Pc3DViewerWindow *-- PcStatsBridge
+    Pc3DViewerWindow *-- QQuickView
+    Pc3DViewerWindow *-- QTimer
+    QQuickView ..> PcCase3D_QML
+    PcStatsBridge *-- Reader
+    PcStatsBridge ..> SharedSnapshot
+    PcCase3D_QML ..> PcStatsBridge
+    PcCase3D_QML *-- CaseFan120
+    PcCase3D_QML ..> FanFrameGeometry
+    PcCase3D_QML ..> FanBladeGeometry
+    PcCase3D_QML ..> FanRingGeometry
+    PcCase3D_QML ..> FanRotorGeometry
+    PcCase3D_QML ..> CurvedTubeGeometry
+```
+
+### Live data flow
+
+1. `coretemp.exe` samples the existing CPU, GPU, memory, SMBIOS and storage backends.
+2. `MainWindow::publishTelemetry()` creates one `SharedSnapshot` and publishes it to a named Windows shared-memory mapping.
+3. `coretemp3d_viewer.exe` reads the mapping through `PcStatsBridge` every 250 ms. The dashboard sensor queries run on a background worker; the Win32 UI thread only applies the completed snapshot, so moving/resizing the window is not blocked by slow sensor backends.
+4. `PcCase3D.qml` changes the thermal lighting and displays details for the selected component.
+5. The viewer does not invent sensor readings. A sensor that is unavailable is displayed as `N/A`.
+
+The 3D viewer is a companion process, not a second copy of the hardware-monitoring backend. Start `coretemp.exe` first, then select **Tools → Open 3D Gaming PC Viewer**.
+
+## Vereistenmatrix (1–60)
+
+De opdrachtfiche vraagt voor gewone vereisten de exacte `Vereiste X: ...`-commentaartekst met een concrete uitleg in de broncode. De vier groen gemarkeerde vereisten staan in deze README. De rood gemarkeerde punten hoeven volgens de fiche niet als codecommentaar te worden aangeduid, maar blijven wel beoordelingspunten.
+
+| Nr. | Vereiste / bewijs | Status |
+|---:|---|---|
+| 1 | UML-diagram van het volledige geplande project — dit diagram in deze README. | README |
+| 2 | Abstractie via `IMsrReader` / `ISmnReader`: `CpuMonitor` is niet afhankelijk van één driver. | Code |
+| 3 | Encapsulation via private `Settings`-leden en gevalideerde getters/setters. | Code |
+| 4 | Overerving: `PawnIoModule` en `WinRing0` implementeren de reader-interfaces. | Code |
+| 5 | Polymorfisme: virtuele reader-functies worden via base-interface pointers aangeroepen. | Code |
+| 6 | Object composition: `CpuMonitor` gebruikt sensor-backends; `MainWindow` beheert de monitorobjecten. | Code |
+| 7 | Base class: `IMsrReader` en `ISmnReader`. | Code |
+| 8 | Abstracte base classes: beide reader-interfaces bevatten pure virtual functies. | Code |
+| 9 | Virtual function: `readMsr` en `readSmn` worden virtueel gedeclareerd en overschreven. | Code |
+| 10 | Geen OOP-fouten. | Rood: geen structurele OOP-fout bekend uit de bronreview; volledige runtime-test blijft nodig |
+| 11 | Clean main / entry point. | Rood: `main.cpp` doet alleen QApplication-start, maakt het viewer-venster en start de event loop; het native WinMain doet enkel de hoofdapp opstarten |
+| 12 | Geen globale mutable state; statics waar nuttig. | Rood: geen mutable globale applicatiestate gevonden; compile-time constants en een static member voor de Win32 callback worden gebruikt |
+| 13 | Header-protecties via `#pragma once`. | Code |
+| 14 | Onderhoudbaarheid, consistente stijl, namen en commentaar. | Rood: gedeeltelijk; de code heeft consistente namen en toelichting, maar `coretemp.cpp` blijft een omvangrijk bestand |
+| 15 | Separate header files. | Rood: Qt-viewer, telemetrie, gedeelde IPC en mesh-code hebben aparte headers; de oorspronkelijke hardware-/Win32-klassen zitten nog grotendeels in `coretemp.cpp` |
+| 16 | Volledig project compileert en crasht niet. | De student meldde een geslaagde Rebuild van de herstelversie in Qt Creator. In deze bijgewerkte CMake-configuratie is Qt Quick 3D verplicht; voer opnieuw CMake Configure/Rebuild uit en controleer expliciet dat beide EXE-targets gebouwd en gestart kunnen worden |
+| 17 | Volledig werkend project. | Nog volledige Windows-/hardwarepraktijktest uitvoeren: sensoren, 3D-viewer, logging en langere stabiliteit |
+| 18 | Voldoende Git-commits, ongeveer wekelijks. | GitHub-geschiedenis moet nog worden opgebouwd; geen historische commits verzinnen |
+| 19 | Correcte bestanden op GitHub. | Na upload controleren; gebruik de `.gitignore` in dit project |
+| 20 | Werkende buildhandleiding op GitHub voor een schone pc. | README/buildhandleiding staat hieronder; moet op een tweede Windows-pc geverifieerd worden |
+| 21 | Minstens twee default constructors: `Sample()` en `RingBuffer()`. | Code |
+| 22 | Minstens twee parameterized constructors: `Sample(...)`, `RingBuffer(size)` en `CsvLogger(path)`. | Code |
+| 23 | Minstens twee copy constructors: `Sample(const Sample&)` en `RingBuffer(const RingBuffer&)`. | Code |
+| 24 | Minstens twee destructors: `Sample`, `RingBuffer` en `CsvLogger`. | Code |
+| 25 | Member initialization in constructor initializer lists. | Code |
+| 26 | Constructor forwarding: delegating `RingBuffer()` en forwarding constructor van `CsvLogger`. | Code |
+| 27 | Bewezen dynamisch polymorfisme via reader-interface calls. | Code |
+| 28 | Nuttig `this`: `CsvLogger::setError` gebruikt `this->error_` omdat de parameter dezelfde naam heeft. | Code |
+| 29 | Nuttige memberfunctie: onder meer `RingBuffer::push()` en `snapshot()`. | Code |
+| 30 | Default values in function definitions/declarations, bijvoorbeeld optionele control-ID's en control-kind. | Code |
+| 31 | Nuttige membervariabelen in `Sample`, `RingBuffer` en `CsvLogger`. | Code |
+| 32 | Getters en setters in `Settings`; wijzigingen worden gevalideerd en opgeslagen. | Code |
+| 33 | `ct::telemetry::sameReadings` is expliciet `inline` in een header die door de applicatie en de test-target wordt gebruikt; dit voorkomt ODR-meervoudige-definitieproblemen. | Code |
+| 34 | Templatefunctie `str::arg` en forwarding constructor van `CsvLogger`. | Code |
+| 35 | Friend-functie `sameReadings` vergelijkt private sensordata en wordt gebruikt voor duplicate suppression. | Code |
+| 36 | Eigen namespaces zoals `ct`, `ct::str` en `ct::telemetry`. | Code |
+| 37 | Compacte `uint8_t`-availability flags en byte-georiënteerde `UCHAR`-buffers. | Code |
+| 38 | Const-referentievariabelen voor read-only monitor snapshots in `publishTelemetry`. | Code |
+| 39 | Const-reference parameters voor strings, sensorstructuren en read-only invoer. | Code |
+| 40 | `std::unique_ptr`-gebaseerde RAII owners en de eigen COM `ComPtr`. | Code |
+| 41 | Dynamische allocatie via `new Sample[capacity]` in de geschiedenisbuffer. | Code |
+| 42 | Bijbehorende vrijgave via `delete[]` in de `RingBuffer`-destructor. | Code |
+| 43 | Moderne referenties in `RingBuffer::push(const Sample&)`, `swap(RingBuffer&)` en de publisher. | Code |
+| 44 | `std::string` en `std::wstring` voor paden, sensornamen, foutmeldingen en UI-tekst. | Code |
+| 45 | Eigen `RingBuffer` en STL-containers zoals `std::vector` en `std::deque`. | Code |
+| 46 | `nullptr` voor lege/ongeldige Win32-handle owners en optionele resources. | Code |
+| 47 | Moderne C++ file-I/O via `std::ofstream` voor CSV-telemetrie. | Code |
+| 48 | Exception handling rond logger-start, bestandsschrijven en filesystem-acties. | Code |
+| 49 | Lambdas voor callbacks, filters en de CSV-worker. | Code |
+| 50 | `std::thread`, mutexen en condition variable voor asynchroon CSV-loggen. | Code |
+| 51 | Zelfgemaakte Qt-klasse `PcStatsBridge : QObject`. | Code |
+| 52 | Qt signals/slots: `QTimer::timeout` roept `refresh()` aan; signals informeren QML. | Code |
+| 53 | Unit tests voor RingBuffer en CSV-logger, plus `TESTPLAN.md`. | Code + tests |
+| 54 | Bug oplossen in een GitHub-issue-branch met PR/commit die issue linkt. | Nog te doen op GitHub; geen ticket of commit verzonnen |
+| 55 | Bug melden bij een ander project. | Nog te doen op GitHub; vereist een echte reproduceerbare bugmelding |
+| 56 | Betekenisvolle multi-page Win32-GUI plus interactieve 3D-componentviewer. | Code |
+| 57 | Qt Quick 3D-engine en eigen `QQuick3DGeometry` meshes voor fans en buizen. | Code |
+| 58 | Niet-triviale externe libraries/API's buiten Qt: PawnIO, NVML en AMD ADL. | Code |
+| 59 | Hardwarecommunicatie via PawnIO MSR/SMN-drivercalls en Windows storage device I/O. | Code |
+| 60 | Extra: live selecteerbare 3D-PC-inspector plus asynchrone CSV-telemetriegeschiedenis. | Code |
+
+## Bouwen op een schone Windows-pc
+
+**Vereiste 20: working build manual as readme on GitHub (project must be possible to build from scratch on a clean PC)**
+
+### Benodigdheden
+
+1. Windows 10 of Windows 11, 64-bit.
+2. CMake 3.21 of nieuwer.
+3. Een C++17 Windows-toolchain: Visual Studio 2022 (Desktop development with C++) of een MinGW-w64 kit die bij de gekozen Qt-installatie past.
+4. Qt 6.4 of nieuwer met de modules **Widgets**, **QML**, **Quick** en **Quick 3D**. Quick 3D is verplicht voor de volledige opdrachtbuild; CMake stopt met een duidelijke fout als de module ontbreekt. `QQuickView` is een klasse uit Qt Quick, geen aparte module. Gebruik Qt Creator met dezelfde compiler-kit.
+5. Voor volledige hardwaretelemetrie: de juiste GPU-driver en, waar CPU-registermetingen nodig zijn, de PawnIO-runtime/driver.
+
+### Build met Qt Creator
+
+1. Pak de volledige repository uit.
+2. Start Qt Creator en kies **File → Open File or Project**.
+3. Open `CMakeLists.txt` in de projectroot.
+4. Selecteer een 64-bit Windows-kit die overeenkomt met de Qt 6-installatie.
+5. Laat CMake configureren en controleer dat `Qt6_DIR`/`CMAKE_PREFIX_PATH` naar die Qt-installatie wijst.
+6. Build de targets `coretemp` en `coretemp3d_viewer` (plus `coretemp_telemetry_tests`).
+7. Run `ctest` of voer `coretemp_telemetry_tests.exe` uit om de loggingtests te controleren.
+
+### Build via Developer Command Prompt / terminal
+
+Pas het Qt-pad en eventueel de generator aan aan je eigen installatie. Gebruik niet een MSVC-compiler met een MinGW-Qt-kit of omgekeerd.
+
+```powershell
+cmake -S . -B build -DCMAKE_PREFIX_PATH="C:/Qt/6.x.x/msvc2022_64"
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Voor MinGW vervang je het Qt-pad door de juiste `.../mingw_64` map en gebruik je de bijbehorende MinGW-kit/generator.
+
+Qt Quick 3D is verplicht: als deze module ontbreekt, stopt CMake tijdens configureren. Zo krijg je geen schijnbaar geslaagde build met een ontbrekende `coretemp3d_viewer.exe`.
+
+### Qt runtime deployment
+
+CMake bouwt `coretemp.exe` en `coretemp3d_viewer.exe` standaard samen in `build/bin`. Wanneer `windeployqt` uit dezelfde Qt-kit beschikbaar is, voert CMake na het bouwen van de viewer automatisch deployment uit van Qt-DLL's, platformplugins en Qt Quick 3D/QML-afhankelijkheden. Stel zo nodig `QTDIR` of `CMAKE_PREFIX_PATH` in naar de gebruikte Qt-kit.
+
+Als CMake meldt dat `windeployqt` niet werd gevonden, open dan de Qt-kit terminal en voer handmatig uit vanuit de projectmap:
+
+```powershell
+windeployqt --compiler-runtime --no-translations --qmldir . .\build\bin\coretemp3d_viewer.exe
+```
+
+De hoofdmonitor controleert nu afzonderlijk of `coretemp3d_viewer.exe` ontbreekt of dat Windows de viewer niet kan starten door een ontbrekende DLL/plugin. Beide uitvoerbare bestanden moeten in `build/bin` staan.
+
+
+### CSV-formaat voor Excel (Nederlandse/Belgische regio)
+
+Het logbestand `telemetry_readable.csv` gebruikt puntkomma's als kolomscheiding en komma's als decimaalteken. Daardoor worden de kolommen in de gebruikelijke Nederlandse/Belgische Excel-instellingen meteen opgesplitst. De kolommen zijn: datum en tijd (lokale tijd, milliseconden), CPU-temperatuur (°C), CPU-belasting (%), GPU-temperatuur (°C), GPU-belasting (%) en RAM-gebruik (%). Een lege cel betekent dat de betreffende sensor op dat moment geen geldige waarde leverde. Het bestand gebruikt UTF-8 met BOM en CRLF-regelafbreking. De oudere `telemetry.csv` wordt niet overschreven.
+
+### Starten en hardwareafhankelijkheden
+
+1. Start `coretemp.exe` eerst; op sommige systemen zijn administratorrechten nodig voor bepaalde sensor-backends.
+2. Open **Tools → Open 3D Gaming PC Viewer**.
+3. Klik op CPU, GPU, RAM, motherboard, storage, PSU of cooling in de 3D-scène om beschikbare details te bekijken.
+4. Gebruik **Tools → Start Excel-friendly CSV Logging** om een CSV-bestand in `%LOCALAPPDATA%\CoreTempCpp\telemetry_readable.csv` te schrijven.
+
+`AMDFamily17.bin` is opgenomen voor de AMD SMN-module. `IntelMSR.bin` en de optionele legacy `WinRing0x64.dll` zijn niet opgenomen. GPU-telemetrie via NVML/ADL is afhankelijk van de geïnstalleerde videodriver. Niet beschikbare sensoren verschijnen als `N/A`; PSU-temperatuur/-vermogen worden niet verzonnen als er geen uitleesbare sensor aanwezig is.
+
+Controleer vóór publieke herverdeling de voorwaarden/licentie van meegeleverde externe driver-/modulebestanden en libraries. Neem geen persoonlijke logs, API-sleutels of lokale buildbestanden op in de repository.
+
+## Tests
+
+Automatische testbron: `tests/telemetry_logging_tests.cpp`. De tests zijn op 3 december 2026 opnieuw uitgevoerd met GCC in C++17-modus en AddressSanitizer + UndefinedBehaviorSanitizer; alle telemetrie-/logger-tests slaagden. Dit is geen vervanging voor de Windows-/Qt-integratietests hieronder.
+
+```powershell
+ctest --test-dir build -C Release --output-on-failure
+```
+
+De tests controleren o.a. default-waarden en sensorbeschikbaarheid, duplicate suppression, wraparound en oldest-first snapshots, deep-copy en copy assignment, afwijzing van capaciteit nul, idempotent starten en herstarten van de logger, foutafhandeling bij ongeldige paden en asynchroon CSV-schrijven inclusief lege velden voor niet-beschikbare sensoren. Deze automatische tests zijn in de ontwikkelomgeving uitgevoerd en geslaagd. De volledige Windows/Qt-applicatie en de hardwarepraktijktests moeten nog op een Windows-pc met de passende Qt-kit worden gebouwd en uitgevoerd. Zie `TESTPLAN.md` voor de controlelijst.
+
+## GitHub-bugticket-vereisten
+
+**Vereiste 54: solve bug ticket (with pull request or commit message issue link and issue branch)**
+
+Nog niet voltooid. Dit vereist een echte issue in de eigen GitHub-repository, een aparte branch, een concrete bugfix en een pull request of commit die de issue koppelt. Maak geen nep-issue of gefabriceerde commitgeschiedenis aan.
+
+**Vereiste 55: report a bug ticket on another project**
+
+Nog niet voltooid. Meld pas een bug bij een ander project nadat je een reproduceerbaar probleem hebt gevonden en gecontroleerd dat het nog niet gemeld is. Bewaar de echte issue-URL in deze README nadat je de melding hebt ingediend.
+
+## GitHub upload
+
+Deze map is bedoeld om als repository-root te worden geüpload. De `.gitignore` sluit gegenereerde buildmappen en lokale IDE-instellingen uit. Zie `GITHUB_UPLOAD.md` voor de stappen om de repository aan te maken en deze map te pushen.

@@ -1,0 +1,35 @@
+# CMake / compiler output
+/build/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+*.o
+*.obj
+*.a
+*.lib
+*.dll
+*.exe
+*.pdb
+*.ilk
+*.exp
+
+# Qt Creator / IDE local state
+.qtcreator/
+.user
+*.pro.user
+.vscode/
+.vs/
+.idea/
+
+# Runtime logs and generated settings
+*.log
+telemetry.csv
+telemetry_readable.csv
+coretemp.ini
+
+# OS metadata
+.DS_Store
+Thumbs.db
