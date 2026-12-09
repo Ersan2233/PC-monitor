@@ -442,16 +442,6 @@ ctest --test-dir build -C Release --output-on-failure
 
 De tests controleren o.a. default-waarden en sensorbeschikbaarheid, duplicate suppression, wraparound en oldest-first snapshots, deep-copy en copy assignment, afwijzing van capaciteit nul, idempotent starten en herstarten van de logger, foutafhandeling bij ongeldige paden en asynchroon CSV-schrijven inclusief lege velden voor niet-beschikbare sensoren. Deze automatische tests zijn in de ontwikkelomgeving uitgevoerd en geslaagd. De volledige Windows/Qt-applicatie en de hardwarepraktijktests moeten nog op een Windows-pc met de passende Qt-kit worden gebouwd en uitgevoerd. Zie `docs/TESTPLAN.md` voor de controlelijst.
 
-## GitHub-bugticket-vereisten
-
-**Vereiste 54: solve bug ticket (with pull request or commit message issue link and issue branch)**
-
-Status: nog te doen. Issue en pull request: _(link hier invullen)_
-
-**Vereiste 55: report a bug ticket on another project**
-
-Status: nog te doen. Link naar de gemelde issue: _(link hier invullen)_
-
 ## Repository-indeling
 
 Deze map is de repository-root. De `.gitignore` sluit buildmappen en lokale IDE-instellingen uit. Er staat bewust maar één markdown-bestand in de root (deze README); aanvullende documentatie staat in `docs/`.
