@@ -122,8 +122,8 @@ classDiagram
     class SmartInParams
     class SmartOutParams
     class StorageDeviceDesc
-    class StorageVolume
-    class StorageDrive
+    class Volume
+    class Drive
     class StorageMonitor {
       +volumes() vector
       +drives() vector
@@ -134,7 +134,7 @@ classDiagram
       -PdhQuery query_
       +sample(refreshMs) void
     }
-    class CleanerReport
+    class Report
     class SystemCleaner {
       +scan() void
       +clean() void
@@ -254,13 +254,13 @@ classDiagram
     GpuMonitor ..> ComPtr
     SystemMonitor "1" *-- "1" PdhQuery
     SystemMonitor "1" *-- "1" SystemStats
-    StorageMonitor "1" *-- "0..*" StorageVolume
-    StorageMonitor "1" *-- "0..*" StorageDrive
+    StorageMonitor "1" *-- "0..*" Volume
+    StorageMonitor "1" *-- "0..*" Drive
     StorageMonitor ..> SmartInParams
     StorageMonitor ..> SmartOutParams
     StorageMonitor ..> StorageDeviceDesc
     StorageMonitor ..> HandleCloser
-    SystemCleaner "1" *-- "1" CleanerReport
+    SystemCleaner "1" *-- "1" Report
     ProcessManager ..> ProcessRow
     GlassRenderer "1" *-- "1" Surface
     GlassRenderer ..> Theme
