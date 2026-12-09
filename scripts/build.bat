@@ -1,6 +1,9 @@
 @echo off
 setlocal
 
+rem Always build from the repository root (this script lives in scripts\).
+cd /d "%~dp0.."
+
 rem Use the selected Qt kit automatically when QTDIR is configured.
 if defined QTDIR (
     cmake -S . -B build -DCMAKE_PREFIX_PATH="%QTDIR%"

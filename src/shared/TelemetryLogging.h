@@ -6,10 +6,6 @@
 #include <algorithm>
 #include <cmath>
 #include <condition_variable>
-#include <chrono>
-#include <ctime>
-#include <iomanip>
-#include <sstream>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -223,9 +219,7 @@ public:
         {
             std::lock_guard<std::mutex> lock(mutex_);
             if (!running_ || stopRequested_) return;
-            // Capture wall-clock time when the sample is queued, not later when
-            // the background writer eventually flushes it to disk.
-            queue_.push_back(QueuedSample{sample, std::chrono::system_clock::now()});
+            queue_.push_back(sample);
         }
         condition_.notify_one();
     }
@@ -260,71 +254,33 @@ private:
         this->running_ = false;
     }
 
-    struct QueuedSample {
-        Sample sample;
-        std::chrono::system_clock::time_point capturedAt;
-    };
-
-    static std::string formatLocalTimestamp(std::chrono::system_clock::time_point value) {
-        const auto timeT = std::chrono::system_clock::to_time_t(value);
-        std::tm localTime{};
-#if defined(_WIN32)
-        localtime_s(&localTime, &timeT);
-#else
-        localtime_r(&timeT, &localTime);
-#endif
-        const auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(
-            value.time_since_epoch()).count() % 1000;
-
-        std::ostringstream formatted;
-        formatted << std::put_time(&localTime, "%Y-%m-%d %H:%M:%S")
-                  << '.' << std::setw(3) << std::setfill('0') << milliseconds;
-        return formatted.str();
-    }
-
-    static void writeLocalizedNumber(std::ofstream& output, bool available,
-                                     double value, int decimals = 1) {
-        if (!available) return; // An empty cell means the sensor did not provide a reading.
-
-        std::ostringstream formatted;
-        formatted << std::fixed << std::setprecision(decimals) << value;
-        std::string number = formatted.str();
-        std::replace(number.begin(), number.end(), '.', ',');
-        output << number;
-    }
-
     void run() noexcept {
         try {
-            std::ofstream output(path_, std::ios::out | std::ios::app | std::ios::binary);
+            std::ofstream output(path_, std::ios::out | std::ios::app);
             if (!output) throw std::runtime_error("Cannot open telemetry CSV file for writing");
-            if (output.tellp() == std::streampos(0)) {
-                // UTF-8 BOM helps desktop Excel display degree signs and accents correctly.
-                output << "\xEF\xBB\xBF";
-                output << "Datum en tijd;CPU-temperatuur (°C);CPU-belasting (%);"
-                          "GPU-temperatuur (°C);GPU-belasting (%);RAM-gebruik (%)\r\n";
-            }
+            if (output.tellp() == std::streampos(0))
+                output << "timestamp_ms,cpu_temp_c,cpu_load_pct,gpu_temp_c,gpu_load_pct,ram_usage_pct\n";
 
             for (;;) {
-                QueuedSample queued;
+                Sample sample;
                 {
                     std::unique_lock<std::mutex> lock(mutex_);
                     condition_.wait(lock, [this]() { return stopRequested_ || !queue_.empty(); });
                     if (queue_.empty() && stopRequested_) break;
-                    queued = std::move(queue_.front());
+                    sample = queue_.front();
                     queue_.pop_front();
                 }
-                const Sample& sample = queued.sample;
-                output << formatLocalTimestamp(queued.capturedAt) << ';';
-                writeLocalizedNumber(output, sample.cpuTempAvailable(), sample.cpuTemp());
-                output << ';';
-                writeLocalizedNumber(output, sample.cpuLoadAvailable(), sample.cpuLoad());
-                output << ';';
-                writeLocalizedNumber(output, sample.gpuTempAvailable(), sample.gpuTemp());
-                output << ';';
-                writeLocalizedNumber(output, sample.gpuLoadAvailable(), sample.gpuLoad());
-                output << ';';
-                writeLocalizedNumber(output, sample.ramAvailable(), sample.ramUsage());
-                output << "\r\n";
+                output << sample.timestampMs() << ',';
+                if (sample.cpuTempAvailable()) output << sample.cpuTemp();
+                output << ',';
+                if (sample.cpuLoadAvailable()) output << sample.cpuLoad();
+                output << ',';
+                if (sample.gpuTempAvailable()) output << sample.gpuTemp();
+                output << ',';
+                if (sample.gpuLoadAvailable()) output << sample.gpuLoad();
+                output << ',';
+                if (sample.ramAvailable()) output << sample.ramUsage();
+                output << '\n';
                 if (!output) throw std::runtime_error("Writing telemetry CSV failed");
             }
             output.flush();
@@ -342,7 +298,7 @@ private:
     std::filesystem::path path_;
     mutable std::mutex mutex_;
     std::condition_variable condition_;
-    std::deque<QueuedSample> queue_;
+    std::deque<Sample> queue_;
     std::thread worker_;
     bool running_ = false;
     bool stopRequested_ = false;

@@ -5,7 +5,6 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
-#include <regex>
 #include <string>
 
 using ct::telemetry::CsvLogger;
@@ -108,25 +107,19 @@ int main()
     std::ifstream input(csvPath);
     require(input.good(), "CSV output file should exist and be readable");
     const std::string contents((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
-    const std::string header = "Datum en tijd;CPU-temperatuur (°C);CPU-belasting (%);"
-                               "GPU-temperatuur (°C);GPU-belasting (%);RAM-gebruik (%)";
+    const std::string header = "timestamp_ms,cpu_temp_c,cpu_load_pct,gpu_temp_c,gpu_load_pct,ram_usage_pct";
     require(contents.find(header) != std::string::npos,
-            "CSV file should contain clear Dutch column headers with units");
-    require(contents.find(";55,5;25,0;62,0;40,0;50,0") != std::string::npos,
-            "CSV should use semicolon columns and decimal commas for Excel");
-    require(contents.find(";;;;;50,0") != std::string::npos,
+            "CSV file should contain the expected header");
+    require(contents.find("1234,55.5,25,62,40,50") != std::string::npos,
+            "CSV file should contain the available sensor sample");
+    require(contents.find("5679,,,,,50") != std::string::npos,
             "unavailable sensor fields should remain empty in CSV");
-    require(contents.find(";58,0;28,0;65,0;42,0;53,0") != std::string::npos,
+    require(contents.find("6789,58,28,65,42,53") != std::string::npos,
             "restarted logger should append new samples to the existing CSV");
-    const std::regex localTimestampPattern(R"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3};)");
-    require(std::regex_search(contents, localTimestampPattern),
-            "CSV sample rows should contain a readable local date/time with milliseconds");
     std::size_t headerCount = 0;
     for (std::size_t pos = 0; (pos = contents.find(header, pos)) != std::string::npos; pos += header.size())
         ++headerCount;
     require(headerCount == 1, "restarting the logger should not append a duplicate CSV header");
-    require(contents.rfind("\xEF\xBB\xBF", 0) == 0,
-            "CSV should begin with a UTF-8 BOM for Excel compatibility");
     input.close();
     std::filesystem::remove(csvPath, ec);
 

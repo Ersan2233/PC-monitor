@@ -5,25 +5,50 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# The 3D viewer is a required part of the assignment (requirement 57), so it is ON by default.
+# Switch it off (-DCORETEMP_BUILD_VIEWER=OFF) only to build the native monitor without Qt.
+option(CORETEMP_BUILD_VIEWER "Build the Qt Quick 3D viewer (coretemp3d_viewer)" ON)
+
 include(CTest)
 find_package(Threads REQUIRED)
 
+set(CT_MONITOR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/monitor")
+set(CT_SHARED_DIR  "${CMAKE_CURRENT_SOURCE_DIR}/src/shared")
+set(CT_VIEWER_DIR  "${CMAKE_CURRENT_SOURCE_DIR}/src/viewer")
+set(CT_RES_DIR     "${CMAKE_CURRENT_SOURCE_DIR}/resources")
+
+# ---------------------------------------------------------------- unit tests
 if(BUILD_TESTING)
-    add_executable(coretemp_telemetry_tests tests/telemetry_logging_tests.cpp TelemetryLogging.h)
-    target_include_directories(coretemp_telemetry_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_executable(coretemp_telemetry_tests
+        tests/telemetry_logging_tests.cpp
+        src/shared/TelemetryLogging.h
+    )
+    target_include_directories(coretemp_telemetry_tests PRIVATE "${CT_SHARED_DIR}")
     target_link_libraries(coretemp_telemetry_tests PRIVATE Threads::Threads)
     add_test(NAME telemetry_logging_tests COMMAND coretemp_telemetry_tests)
 endif()
 
-# Main CoreTemp application: native Win32 dashboard and real sensor backends.
+# ------------------------------------------- main application: native Win32 monitor
+# Sources are grouped per layer: core / hardware / system / ui (see README, "Projectstructuur").
+file(GLOB_RECURSE CT_MONITOR_HEADERS CONFIGURE_DEPENDS "${CT_MONITOR_DIR}/*.h")
+
 add_executable(coretemp WIN32
-    coretemp.cpp
-    coretemp.rc
-    PcTelemetryShared.h
-    TelemetryLogging.h
+    src/monitor/WinMain.cpp
+    src/monitor/hardware/board/SmbiosInfo.cpp
+    src/monitor/ui/MainWindow_Startup.cpp
+    src/monitor/ui/MainWindow_Layout.cpp
+    src/monitor/ui/MainWindow_Theme.cpp
+    src/monitor/ui/MainWindow_Sampling.cpp
+    src/monitor/ui/MainWindow_Updates.cpp
+    src/monitor/ui/MainWindow_Window.cpp
+    ${CT_MONITOR_HEADERS}
+    src/shared/PcTelemetryShared.h
+    src/shared/TelemetryLogging.h
+    resources/coretemp.rc
 )
 
-target_include_directories(coretemp PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+# CT_RES_DIR lets windres find coretemp.manifest next to the .rc file.
+target_include_directories(coretemp PRIVATE "${CT_MONITOR_DIR}" "${CT_SHARED_DIR}" "${CT_RES_DIR}")
 target_compile_definitions(coretemp PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(coretemp PRIVATE
     Threads::Threads
@@ -51,36 +76,45 @@ if(MSVC)
     target_link_options(coretemp PRIVATE /MANIFEST:NO)
 endif()
 
-set_source_files_properties(coretemp.rc PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/coretemp.manifest")
+set_source_files_properties(resources/coretemp.rc PROPERTIES OBJECT_DEPENDS
+    "${CT_RES_DIR}/coretemp.manifest")
 
 # PawnIO AMD module is copied beside the main executable.
 add_custom_command(TARGET coretemp POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/AMDFamily17.bin"
+            "${CT_RES_DIR}/AMDFamily17.bin"
             "$<TARGET_FILE_DIR:coretemp>"
 )
 
-# Qt Quick 3D is a required part of this assignment (requirement 57).
+if(NOT CORETEMP_BUILD_VIEWER)
+    message(STATUS "CORETEMP_BUILD_VIEWER=OFF: skipping the Qt Quick 3D viewer")
+    return()
+endif()
+
+# ------------------------------------------------ Qt Quick 3D companion viewer
 # Fail during configuration instead of silently building a monitor without its 3D viewer.
 find_package(Qt6 REQUIRED COMPONENTS Widgets Qml Quick Quick3D)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 qt_add_executable(coretemp3d_viewer WIN32
-    main.cpp
-    Pc3DViewerWindow.cpp
-    Pc3DViewerWindow.h
-    PcStatsBridge.h
-    PcTelemetryShared.h
-    ProceduralMeshes.h
+    src/viewer/main.cpp
+    src/viewer/Pc3DViewerWindow.cpp
+    src/viewer/Pc3DViewerWindow.h
+    src/viewer/PcStatsBridge.h
+    src/viewer/ProceduralMeshes.h
+    src/shared/PcTelemetryShared.h
 )
 
+# BASE strips the folder, so the QML file keeps its resource path qrc:/PcCase3D.qml
+# (that is the URL Pc3DViewerWindow.cpp loads).
 qt_add_resources(coretemp3d_viewer "pc3d_qml_resources"
     PREFIX "/"
-    FILES PcCase3D.qml
+    BASE "${CT_VIEWER_DIR}/qml"
+    FILES src/viewer/qml/PcCase3D.qml
 )
 
+target_include_directories(coretemp3d_viewer PRIVATE "${CT_VIEWER_DIR}" "${CT_SHARED_DIR}")
 target_compile_definitions(coretemp3d_viewer PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_link_libraries(coretemp3d_viewer PRIVATE
     Qt6::Widgets
@@ -104,7 +138,7 @@ if(QT_WINDEPLOYQT_EXECUTABLE)
         COMMAND "${QT_WINDEPLOYQT_EXECUTABLE}"
                 --compiler-runtime
                 --no-translations
-                --qmldir "${CMAKE_CURRENT_SOURCE_DIR}"
+                --qmldir "${CT_VIEWER_DIR}/qml"
                 "$<TARGET_FILE:coretemp3d_viewer>"
         WORKING_DIRECTORY "$<TARGET_FILE_DIR:coretemp3d_viewer>"
         COMMENT "Deploying Qt and Qt Quick 3D runtime dependencies"

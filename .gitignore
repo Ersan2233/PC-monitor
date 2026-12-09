@@ -19,6 +19,7 @@ Testing/
 # Qt Creator / IDE local state
 .qtcreator/
 .user
+*.user
 *.pro.user
 .vscode/
 .vs/
@@ -27,7 +28,6 @@ Testing/
 # Runtime logs and generated settings
 *.log
 telemetry.csv
-telemetry_readable.csv
 coretemp.ini
 
 # OS metadata
