@@ -43,7 +43,7 @@ Details van de bestanden: `AMDFamily17.bin` is het PawnIO-modulebestand dat de A
 
 **Vereiste 1: UML diagram of the entire planned project**
 
-Het diagram toont de hoofdklassen, hun verantwoordelijkheden en de koppeling tussen de monitor en de 3D-viewer. Legenda: `*--` samenstelling (het geheel bezit en verwijdert het deel), `o--` aggregatie (verwijst naar een object dat het niet bezit), `..>` afhankelijkheid, `<|..` implementeert een interface. In `PcStatsBridge` zijn `refresh` en `selectComponent` Qt-slots en zijn `statsChanged`, `selectionChanged` en `detailsChanged` Qt-signals. `unique_ptr`-leden zijn samenstelling met multipliciteit `0..1`; de ruwe pointers `msr_` en `smn_` zijn aggregatie.
+Het diagram toont de hoofdklassen, hun verantwoordelijkheden en de koppeling tussen de monitor en de 3D-viewer. Legenda: `*--` samenstelling (het geheel bezit en verwijdert het deel), `-->` associatie (verwijst naar een object zonder het te bezitten), `..>` afhankelijkheid, `<|--` overerving, `<|..` implementeert een interface. In `PcStatsBridge` zijn `refresh` en `selectComponent` Qt-slots en zijn `statsChanged`, `selectionChanged` en `detailsChanged` Qt-signals. `unique_ptr`-leden zijn samenstelling met multipliciteit `0..1`; de ruwe pointers `msr_` en `smn_` zijn een associatie, omdat ze verwijzen naar drivers die `CpuMonitor` al bezit.
 
 ```mermaid
 classDiagram
