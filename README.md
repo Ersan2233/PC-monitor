@@ -43,7 +43,7 @@ Details van de bestanden: `AMDFamily17.bin` is het PawnIO-modulebestand dat de A
 
 **Vereiste 1: UML diagram of the entire planned project**
 
-Het diagram toont de hoofdklassen, hun verantwoordelijkheden en de koppeling tussen de monitor en de 3D-viewer. Legenda: `*--` samenstelling (het geheel bezit en verwijdert het deel), `o--` aggregatie (verwijst naar een object dat het niet bezit), `..>` afhankelijkheid, `<|..` implementeert een interface. `unique_ptr`-leden zijn samenstelling met multipliciteit `0..1`; de ruwe pointers `msr_` en `smn_` zijn aggregatie.
+Het diagram toont de hoofdklassen, hun verantwoordelijkheden en de koppeling tussen de monitor en de 3D-viewer. Legenda: `*--` samenstelling (het geheel bezit en verwijdert het deel), `o--` aggregatie (verwijst naar een object dat het niet bezit), `..>` afhankelijkheid, `<|..` implementeert een interface. In `PcStatsBridge` zijn `refresh` en `selectComponent` Qt-slots en zijn `statsChanged`, `selectionChanged` en `detailsChanged` Qt-signals. `unique_ptr`-leden zijn samenstelling met multipliciteit `0..1`; de ruwe pointers `msr_` en `smn_` zijn aggregatie.
 
 ```mermaid
 classDiagram
@@ -63,8 +63,8 @@ classDiagram
       -unique_ptr~CsvLogger~ telemetryLogger_
       -thread sampleThread_
       +run(showCmd) int
-      +tick() void
-      +publishTelemetry() void
+      -tick() void
+      -publishTelemetry() void
     }
     class Settings {
       -int theme_
@@ -146,6 +146,7 @@ classDiagram
       +boost(pid) void
     }
     class Stop
+    class Group
     class Surface
     class ControlMeta
     class Theme
@@ -195,12 +196,15 @@ classDiagram
       <<QObject>>
       -Reader reader_
       -SharedSnapshot snapshot_
-      +refresh() slot
-      +selectComponent(name) slot
-      +statsChanged() signal
-      +selectionChanged() signal
-      +detailsChanged() signal
+      +refresh() void
+      +selectComponent(name) void
+      +statsChanged() void
+      +selectionChanged() void
+      +detailsChanged() void
     }
+    class QObject
+    class QMainWindow
+    class QQuick3DGeometry
     class QQuickView
     class QTimer
     class PcCase3D_QML
@@ -233,36 +237,39 @@ classDiagram
     MainWindow "1" *-- "1" ProcessUi
     MainWindow "1" *-- "0..1" CsvLogger
     MainWindow ..> ProcessManager
-    MainWindow ..> MonitorInfo
+    MainWindow ..> Sample
+    MainWindow "1" *-- "0..*" MonitorInfo
     MainWindow ..> GdiDeleter
-    CpuMonitor "1" *-- "1" PdhQuery
+    CpuMonitor "1" *-- "2" PdhQuery
     CpuMonitor "1" *-- "0..*" Temp
     CpuMonitor "1" *-- "1" Identity
-    CpuMonitor "1" o-- "0..1" IMsrReader
-    CpuMonitor "1" o-- "0..1" ISmnReader
+    CpuMonitor --> "0..1" IMsrReader
+    CpuMonitor --> "0..1" ISmnReader
     CpuMonitor "1" *-- "0..1" PawnIoModule
     CpuMonitor "1" *-- "0..1" WinRing0
     CpuMonitor ..> ScopedAffinity
     PawnIoModule "1" *-- "1" Library
     WinRing0 "1" *-- "1" Library
-    CpuMonitor ..> Library
     GpuMonitor "1" *-- "1" NvmlBackend
     GpuMonitor "1" *-- "1" AdlBackend
     GpuMonitor "1" *-- "1" GpuStats
+    GpuMonitor "1" *-- "1" PdhQuery
     NvmlBackend "1" *-- "1" Library
     AdlBackend "1" *-- "1" Library
     GpuMonitor ..> ComPtr
     SystemMonitor "1" *-- "1" PdhQuery
+    PdhQuery ..> PdhItem
     SystemMonitor "1" *-- "1" SystemStats
     StorageMonitor "1" *-- "0..*" Volume
     StorageMonitor "1" *-- "0..*" Drive
     StorageMonitor ..> SmartInParams
     StorageMonitor ..> SmartOutParams
     StorageMonitor ..> StorageDeviceDesc
-    StorageMonitor ..> HandleCloser
+    Drive ..> HandleCloser
     SystemCleaner "1" *-- "1" Report
     ProcessManager ..> ProcessRow
     GlassRenderer "1" *-- "1" Surface
+    GlassRenderer "1" *-- "0..*" Group
     GlassRenderer ..> Theme
     GlassRenderer ..> ControlMeta
     GlassRenderer ..> Stop
@@ -276,22 +283,33 @@ classDiagram
     CleanerUi "1" *-- "1..*" Field
     OptimizerUi "1" *-- "1..*" Field
     ProcessUi "1" *-- "1..*" Field
-    CsvLogger ..> Sample
-    Publisher ..> SharedSnapshot
-    Reader ..> SharedSnapshot
+    CsvLogger "1" *-- "0..*" Sample
+    Publisher --> "0..1" SharedSnapshot
+    Reader --> "0..1" SharedSnapshot
+    QMainWindow <|-- Pc3DViewerWindow
+    QObject <|-- PcStatsBridge
+    QQuick3DGeometry <|-- FanFrameGeometry
+    QQuick3DGeometry <|-- FanBladeGeometry
+    QQuick3DGeometry <|-- FanRingGeometry
+    QQuick3DGeometry <|-- FanRotorGeometry
+    QQuick3DGeometry <|-- CurvedTubeGeometry
     Pc3DViewerWindow "1" *-- "1" PcStatsBridge
     Pc3DViewerWindow "1" *-- "1" QQuickView
     Pc3DViewerWindow "1" *-- "1" QTimer
     QQuickView ..> PcCase3D_QML
     PcStatsBridge "1" *-- "1" Reader
-    PcStatsBridge ..> SharedSnapshot
+    PcStatsBridge "1" *-- "1" SharedSnapshot
     PcCase3D_QML ..> PcStatsBridge
     PcCase3D_QML "1" *-- "*" CaseFan120
-    PcCase3D_QML ..> FanFrameGeometry
-    PcCase3D_QML ..> FanBladeGeometry
-    PcCase3D_QML ..> FanRingGeometry
-    PcCase3D_QML ..> FanRotorGeometry
     PcCase3D_QML ..> CurvedTubeGeometry
+    CaseFan120 ..> FanFrameGeometry
+    CaseFan120 ..> FanRingGeometry
+    CaseFan120 ..> FanRotorGeometry
+    Pc3DViewerWindow ..> FanFrameGeometry
+    Pc3DViewerWindow ..> FanBladeGeometry
+    Pc3DViewerWindow ..> FanRingGeometry
+    Pc3DViewerWindow ..> FanRotorGeometry
+    Pc3DViewerWindow ..> CurvedTubeGeometry
 ```
 
 ### Live data flow
